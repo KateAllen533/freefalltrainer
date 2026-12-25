@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Freefall altimeter trainer</title>
+    <meta
+      name="description"
+      content="Skydiving ground-practice simulator: altimeter calls, pull altitude, canopy pattern, surface wind and winds aloft, from exit to landing."
+    />
+    <meta name="theme-color" content="#1c68b8" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <section id="stage" aria-label="Freefall simulator">
+      <canvas id="gl" aria-hidden="true"></canvas>
+      <canvas id="sky" aria-hidden="true"></canvas>
+      <div class="top pad">
+        <h1>Freefall altimeter trainer</h1>
+        <button id="snd" aria-pressed="true">Sound: on</button>
+      </div>
+      <div id="cue" role="status"></div>
+      <div id="loading" hidden></div>
+      <div id="arm"></div>
+      <div id="map" hidden>
+        <svg
+          id="mini"
+          viewBox="-100 -100 200 200"
+          role="img"
+          aria-label="Map of your position, pattern and target, north up"
+        ></svg>
+        <div id="maptxt"></div>
+      </div>
+      <div id="dock" class="pad">
+        <div class="card" id="ready">
+          <fieldset class="seg" aria-label="Drill">
+            <label><input type="radio" name="mode" value="watch" checked />Hands-free</label>
+            <label><input type="radio" name="mode" value="glance" />Check and pull</label>
+            <label><input type="radio" name="mode" value="fail" />Altimeter may stick</label>
+          </fieldset>
+          <p id="modetxt" class="small"></p>
+          <div class="lab">
+            <span>Surface wind, mph</span>
+            <fieldset class="seg five" aria-label="Surface wind">
+              <label><input type="radio" name="wind" value="0" />Calm</label
+              ><label><input type="radio" name="wind" value="5" />5</label
+              ><label><input type="radio" name="wind" value="10" />10</label
+              ><label><input type="radio" name="wind" value="14" />14</label
+              ><label><input type="radio" name="wind" value="20" />20</label>
+            </fieldset>
+            <span id="windtxt" class="small"></span>
+          </div>
+          <div class="starts">
+            <button class="go" id="exit">Exit aircraft</button><button class="ghost" id="ride">Ride up</button
+            ><button class="ghost" id="conly">Canopy only</button>
+          </div>
+        </div>
+        <div class="keys" id="keys" hidden>
+          <button id="check">Check altimeter</button>
+          <button id="wave" aria-pressed="false">Wave off</button>
+          <button id="pull">Pull</button>
+        </div>
+        <div id="fly" hidden>
+          <div class="row2"><button id="spd">Speed: 4×</button><button id="endc">End jump</button></div>
+          <div class="keys">
+            <button id="tl">Left toggle</button><button id="tf">Flare</button
+            ><button id="tr">Right toggle</button>
+          </div>
+        </div>
+        <div id="stopbox" hidden>
+          <button id="skip" hidden>Skip to the door</button> <button id="stop">Stop jump</button>
+        </div>
+        <div class="card" id="debrief" hidden>
+          <div>
+            <p class="num" id="verdict" tabindex="-1"></p>
+            <p id="why"></p>
+          </div>
+          <div class="facts" id="facts"></div>
+          <svg
+            id="trace"
+            role="img"
+            aria-label="Altitude over time, with your checks, wave-off and pull marked"
+          ></svg>
+          <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 10px">
+            <button class="ghost" id="back">Change drill</button
+            ><button class="go" id="again">Jump again</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="band pad">
+      <div class="in">
+        <h2 id="timeh"></h2>
+        <p class="lead">
+          Calculated from the altitudes and fall speed set below. The first 1,000 ft takes about 10 seconds
+          because you are still accelerating.
+        </p>
+        <div class="time" id="time"></div>
+      </div>
+    </section>
+
+    <section class="band pad tint">
+      <div class="in">
+        <h2>Set the winds aloft</h2>
+        <p class="lead">
+          Enter the numbers from today's winds aloft forecast, or use the presets on the simulator. Direction
+          is where the wind comes from, in degrees. The simulator blends between levels, drifts you in
+          freefall and under canopy, and moves the exit spot and landing pattern to suit.
+        </p>
+        <div class="wt" id="wt"></div>
+        <p class="small" style="margin-top: 18px; max-width: 75ch">
+          The canopy flies at 25 mph and descends at 15 ft per second, round figures for a large student
+          canopy. Yours will differ. Above 25 mph of wind it moves backwards over the ground even when it
+          faces the wind.
+        </p>
+      </div>
+    </section>
+
+    <section class="band pad">
+      <div class="in two">
+        <div id="quizdial"></div>
+        <div>
+          <h2>Read the dial at a glance</h2>
+          <p class="lead">Pick the altitude as fast as you can read it. One full turn is 12,000 ft.</p>
+          <div class="opts" id="opts"></div>
+          <p id="qmsg" role="status"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="band pad tint">
+      <div class="in">
+        <h2>Set your altitudes</h2>
+        <p class="lead">
+          Defaults follow USPA's AFF Category C dive flow: lock on at 6,000 ft, wave off and pull at 5,500 ft,
+          student decision altitude 2,500 ft. Use the numbers your instructor gives you.
+        </p>
+        <div class="form">
+          <label for="c-exit"
+            >Exit (ft)<input id="c-exit" type="number" inputmode="numeric" step="500" min="8000" max="18000"
+          /></label>
+          <label for="c-lock"
+            >Lock on (ft)<input id="c-lock" type="number" inputmode="numeric" step="500"
+          /></label>
+          <label for="c-pull"
+            >Wave off and pull (ft)<input id="c-pull" type="number" inputmode="numeric" step="500"
+          /></label>
+          <label for="c-deck"
+            >Decision altitude (ft)<input id="c-deck" type="number" inputmode="numeric" step="500"
+          /></label>
+          <label for="c-mph"
+            >Fall speed (mph)<input id="c-mph" type="number" inputmode="numeric" step="5" min="100" max="180"
+          /></label>
+          <label for="c-face"
+            >Altimeter<select id="c-face">
+              <option value="dial">Analog dial</option>
+              <option value="lcd">Digital</option>
+            </select></label
+          >
+        </div>
+        <p id="err" role="alert" hidden></p>
+        <div class="lab" style="margin-top: 20px; max-width: 340px">
+          <span>Graphics</span>
+          <fieldset class="seg two-up" aria-label="Graphics">
+            <label><input type="radio" name="view" value="real" />Realistic</label
+            ><label><input type="radio" name="view" value="simple" />Simple</label>
+          </fieldset>
+          <span class="small">Simple uses less battery and runs on older phones.</span>
+        </div>
+        <p style="margin-top: 18px"><button class="ghost" id="reset">Restore Category C defaults</button></p>
+      </div>
+    </section>
+
+    <section class="band pad">
+      <div class="in">
+        <div class="row">
+          <h2>Your jumps</h2>
+          <button class="ghost" id="clear" hidden>Clear list</button>
+        </div>
+        <p class="lead" id="nolog">
+          No scored jumps yet. Check and pull and Altimeter may stick save your pull altitude and longest gap
+          between checks here.
+        </p>
+        <table id="log" hidden>
+          <thead>
+            <tr>
+              <th>Drill</th>
+              <th>Pulled at</th>
+              <th>Off plan</th>
+              <th>Longest gap</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <p class="small" style="margin-top: 28px; max-width: 75ch">
+          The ground is Skydive Spaceland Houston in Rosharon, Texas, from public-domain aerial photos by USGS
+          and USDA (The National Map). The landing target is a point picked in the mown grass, not the
+          school's assigned landing area. This project is not connected with Skydive Spaceland. Ground
+          practice only. It does not replace recurrency training, an instructor or your drop zone's
+          procedures. The dial's red and yellow bands follow the altitudes set above and may not match your
+          own altimeter. Altitudes, the 3-second check, the 900, 600 and 300 ft pattern and the
+          <a href="https://uspa.org/SIM/2-1">14 mph solo student wind limit</a> come from USPA's Skydiver's
+          Information Manual, <a href="https://uspa.org/skydiveschool/A">Category A</a> and
+          <a href="https://uspa.org/skydiveschool/C">Category C</a>. The list is kept in this browser.
+          <a href="https://github.com/KateAllen533/freefalltrainer">Source code</a>, MIT license.
+        </p>
+      </div>
+    </section>
+
+    <script src="app.js" defer></script>
+  </body>
+</html>

@@ -1,0 +1,39 @@
+name: Link check
+
+on:
+  schedule:
+    - cron: '23 14 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pages: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Open the live site
+        run: |
+          site=$(gh api "repos/$GH_REPO/pages" --jq .html_url)
+          curl --fail --silent --show-error --location --retry 5 --retry-delay 20 --retry-all-errors "$site" \
+            | grep --quiet "Freefall altimeter trainer"
+          for file in app.js styles.css ground/g3.webp; do
+            curl --fail --silent --show-error --location --retry 5 --retry-delay 20 --retry-all-errors \
+              --output /dev/null "${site%/}/$file"
+          done
+      - name: File an issue if it is down
+        if: failure()
+        env:
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="The live site did not open"
+          open=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq length)
+          if [ "$open" = "0" ]; then
+            gh issue create --title "$title" --body "The weekly link check failed. Details: $RUN"
+          fi
